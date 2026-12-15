@@ -9,7 +9,7 @@ import sqlite3
 
 from flask import Flask, g, jsonify, request
 
-from security import hash_password
+from security import hash_password, verify_password
 
 DATABASE = "recipes.db"
 
@@ -174,6 +174,36 @@ def register():
         "username": username,
         "email": email,
     }), 201
+
+
+@app.post("/login")
+def login():
+    """# POST /login
+    # Request JSON: {"username": "...", "password": "..."}
+    # 200: {"id": <int>, "username": "<str>"}
+    # 401: {"error": "Invalid credentials"}
+    """
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"error": "a JSON body is required"}), 400
+
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or ""
+
+    if not username or not password:
+        return jsonify({"error": "username and password are required"}), 400
+
+    row = get_db().execute(
+        "SELECT id, username, password_hash FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+
+    if row is None:
+        return jsonify({"error": "Invalid credentials"}), 401
+    if not verify_password(row["password_hash"], password):
+        return jsonify({"error": "Invalid credentials"}), 401
+
+    return jsonify({"id": row["id"], "username": row["username"]}), 200
 
 
 if __name__ == "__main__":
