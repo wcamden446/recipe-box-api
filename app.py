@@ -9,6 +9,8 @@ import sqlite3
 
 from flask import Flask, g, jsonify, request
 
+from security import hash_password
+
 DATABASE = "recipes.db"
 
 app = Flask(__name__)
@@ -126,6 +128,52 @@ def delete_recipe(recipe_id):
     if cur.rowcount == 0:
         return jsonify({"error": "recipe not found"}), 404
     return "", 204
+
+
+@app.post("/register")
+def register():
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"error": "a JSON body is required"}), 400
+
+    username = (data.get("username") or "").strip()
+    email = (data.get("email") or "").strip()
+    password = data.get("password") or ""
+
+    if not username:
+        return jsonify({"error": "username is required"}), 400
+    if not email:
+        return jsonify({"error": "email is required"}), 400
+    if "@" not in email:
+        return jsonify({"error": "email is not valid"}), 400
+    if not password:
+        return jsonify({"error": "password is required"}), 400
+    if len(password) < 8:
+        return jsonify({"error": "password must be at least 8 characters"}), 400
+
+    password_hash = hash_password(password)
+
+    db = get_db()
+    try:
+        cur = db.execute(
+            "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
+            (username, email, password_hash),
+        )
+        db.commit()
+    except sqlite3.IntegrityError:
+        existing = db.execute(
+            "SELECT username, email FROM users WHERE username = ? OR email = ?",
+            (username, email),
+        ).fetchone()
+        if existing is not None and existing["username"] == username:
+            return jsonify({"error": "username already in use"}), 409
+        return jsonify({"error": "email already in use"}), 409
+
+    return jsonify({
+        "id": cur.lastrowid,
+        "username": username,
+        "email": email,
+    }), 201
 
 
 if __name__ == "__main__":
